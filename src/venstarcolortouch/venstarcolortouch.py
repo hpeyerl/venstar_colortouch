@@ -1,9 +1,12 @@
 import json
+import ssl
 import requests
 import urllib3
 import urllib
 import logging
+from requests.adapters import HTTPAdapter
 from requests.auth import HTTPDigestAuth
+from urllib3.util.ssl_ import create_urllib3_context
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
@@ -12,6 +15,42 @@ MIN_API_VER=3
 #   version. The new firmware correctly reports temperatures in the
 #   configured temperature unit.
 UNIT_BUG_FIX_VERSION = (5, 28)
+
+class LegacyTLSAdapter(HTTPAdapter):
+    """HTTPS adapter for thermostats with a legacy TLS stack.
+
+    Legacy ColorTouch firmware (seen on 4.08) fails the OpenSSL 3 handshake
+    twice over:
+      - it does not support secure renegotiation (RFC 5746), which raises
+        UNSAFE_LEGACY_RENEGOTIATION_DISABLED;
+      - it signs its ECDHE key exchange with SHA-1, which raises
+        WRONG_SIGNATURE_TYPE at security level 1 and above.
+    Both are relaxed for connections made through this adapter only; the
+    rest of the process keeps the strict defaults.
+    """
+
+    # Security level 0 accepts the SHA-1 signature and keeps ECDHE.
+    CIPHERS = "DEFAULT:@SECLEVEL=0"
+
+    def __init__(self, verify=False, **kwargs):
+        self._verify = verify
+        super().__init__(**kwargs)
+
+    def _ssl_context(self):
+        cert_reqs = ssl.CERT_REQUIRED if self._verify else ssl.CERT_NONE
+        context = create_urllib3_context(cert_reqs=cert_reqs, ciphers=self.CIPHERS)
+        # ssl.OP_LEGACY_SERVER_CONNECT only exists on Python 3.12+.
+        context.options |= getattr(ssl, "OP_LEGACY_SERVER_CONNECT", 0x4)
+        return context
+
+    def init_poolmanager(self, *args, **kwargs):
+        kwargs["ssl_context"] = self._ssl_context()
+        return super().init_poolmanager(*args, **kwargs)
+
+    def proxy_manager_for(self, *args, **kwargs):
+        kwargs["ssl_context"] = self._ssl_context()
+        return super().proxy_manager_for(*args, **kwargs)
+
 
 class VenstarColorTouch:
     def __init__(self, addr, timeout, user=None, password=None, pin=None, proto='http', SSLCert=False):
@@ -130,6 +169,17 @@ class VenstarColorTouch:
             self.log.error("Unsupported API version: %s", j["api_ver"])
             return False
 
+    def _send(self, method, uri, params, data=None):
+        # One session per call, as requests.get()/post() did before.
+        with requests.Session() as session:
+            session.mount("https://", LegacyTLSAdapter(verify=self.SSLCert))
+            return session.request(method, uri,
+                                   verify=self.SSLCert,
+                                   timeout=self.timeout,
+                                   data=data,
+                                   params=params,
+                                   auth=self.auth)
+
     def _request(self, path, data=None):
         # All calls to _request must have leading slash in path
         uri = "{proto}://{addr}{path}".format(proto=self.proto, addr=self.addr, path=path)
@@ -138,18 +188,9 @@ class VenstarColorTouch:
             params['pin'] = self.pin
         try:
             if data is not None:
-                req = requests.post(uri,
-                                    verify=self.SSLCert,
-                                    timeout=self.timeout,
-                                    data=data,
-                                    params=params,
-                                    auth=self.auth)
+                req = self._send("POST", uri, params, data)
             else:
-                req = requests.get(uri,
-                                   verify=self.SSLCert,
-                                   timeout=self.timeout,
-                                   params=params,
-                                   auth=self.auth)
+                req = self._send("GET", uri, params)
         except Exception as ex:
             self.log.exception("Error requesting {uri} from Venstar ColorTouch.".format(uri=uri))
             return False
