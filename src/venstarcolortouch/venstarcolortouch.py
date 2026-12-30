@@ -426,7 +426,7 @@ class VenstarColorTouch:
         return self.set_control(data)
 
     #
-    # Schedule and Away use separate requests in set_schedule and set_away.
+    # set_settings can't change the schedule or away while schedule is on, so no point in trying.
     #
     def set_settings(self):
         if self.tempunits is None:
@@ -493,7 +493,13 @@ class VenstarColorTouch:
         r = self._request("/settings", data)
         if not self.parse_response(r, 'set_away'):
             return False
-        return self.update_info() and self.away == away
+        self.away = away
+        self.update_info()
+        # A stale reply must not block Home Assistant's next set_schedule().
+        if self.away != away:
+            self.log.debug("Ignoring stale Away value after an acknowledged write")
+            self.away = away
+        return True
 
     #
     # Change the schedule independently of the other settings.

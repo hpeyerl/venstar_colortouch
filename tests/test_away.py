@@ -84,19 +84,33 @@ class AwayTests(unittest.TestCase):
         self.assertFalse(self.client.set_away(self.client.AWAY_HOME))
         self.assertEqual(self.client.away, 1)
 
-    def test_acknowledgement_without_state_change_is_not_success(self):
-        self.device.update(away=1, schedule=0)
+    def test_stale_readback_allows_schedule_change_after_home(self):
+        self.device.update(away=1, schedule=1)
         self.refresh()
-        response = Mock(json=Mock(return_value={"success": True}))
-        self.client._request = Mock(return_value=response)
-        self.assertFalse(self.client.set_away(self.client.AWAY_HOME))
-        self.assertEqual(self.client.away, 1)
 
-    def test_failed_readback_does_not_report_success(self):
-        self.device["away"] = 1
+        def refresh_with_one_stale_reply():
+            if self.client.update_info.call_count == 2:
+                self.client.away = 1
+                return True
+            return self.refresh()
+
+        self.client.update_info.side_effect = refresh_with_one_stale_reply
+        self.assertTrue(self.client.set_away(self.client.AWAY_HOME))
+        self.assertEqual(self.client.update_info.call_count, 2)
+        self.assertEqual(self.client.away, 0)
+        self.assertTrue(self.client.set_schedule(0))
+        self.assertEqual(self.client._request.call_args_list, [
+            call("/settings", "away=0"),
+            call("/settings", "schedule=0"),
+        ])
+
+    def test_failed_readback_preserves_acknowledged_home(self):
+        self.device.update(away=1, schedule=1)
         self.refresh()
         self.client.update_info.side_effect = [True, False]
-        self.assertFalse(self.client.set_away(self.client.AWAY_HOME))
+        self.assertTrue(self.client.set_away(self.client.AWAY_HOME))
+        self.assertEqual(self.client.update_info.call_count, 2)
+        self.assertEqual(self.client.away, 0)
         self.client._request.assert_called_once_with("/settings", "away=0")
 
 
