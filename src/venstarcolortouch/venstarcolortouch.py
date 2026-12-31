@@ -463,7 +463,7 @@ class VenstarColorTouch:
         return self.parse_response(r, 'set_setpoint_limits', update_info=True)
 
     def set_tempunits(self, tempunits):
-        self.tempunits = tempunits
+        self.display_tempunits = tempunits
         return self.set_settings()
 
     def set_away(self, away):

@@ -239,6 +239,18 @@ class TemperatureUnitsTests(unittest.TestCase):
                 self.assertEqual(endpoint, "/control")
                 self.assertEqual(parse_qs(data), {"fan": [str(fan)]})
 
+    def test_set_tempunits_writes_requested_display_units(self):
+        for requested in (0, 1):
+            with self.subTest(tempunits=requested):
+                client = self.make_client({"tempunits": 1 - requested})
+                client.update_info()
+                client._request.reset_mock()
+                self.assertTrue(client.set_tempunits(requested))
+                post, refresh = client._request.call_args_list
+                self.assertEqual(post.args[0], "/settings")
+                self.assertEqual(parse_qs(post.args[1])["tempunits"], [str(requested)])
+                self.assertEqual(refresh.args, ("/query/info",))
+
     def test_polling_is_read_only_and_service_alert_is_independent(self):
         client = self.make_client()
         client.update_info()
