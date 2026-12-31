@@ -3,7 +3,7 @@ import sys
 #
 # this is a dumb version.
 #
-__version__ = "0.22"
+__version__ = "0.23"
 
 __uri__ = 'https://github.com/hpeyerl/venstar_colortouch'
 __title__ = "venstarcolortouch"
