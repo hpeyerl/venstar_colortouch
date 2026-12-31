@@ -473,21 +473,36 @@ class VenstarColorTouch:
         if not self._type.lower() == "residential":
             self.log.error("Away mode is not supported on commercial thermostat models.")
             return False
+        if away not in (self.AWAY_HOME, self.AWAY_AWAY, "0", "1"):
+            return False
+        away = int(away)
 
+        # A front-panel change can make the cached Away and schedule flags stale.
+        if not self.update_info() or self.away is None:
+            return False
         if self.away == away:
             return True
-        if self.schedule == 1:
-            ret = self.set_schedule(0)
-            if ret == False:
-                return ret
+
+        # Manual Away can leave the schedule enabled. Going Home resumes it,
+        # and set_schedule() would reject a change while Away is active.
+        if away == self.AWAY_AWAY and self.schedule == 1:
+            if not self.set_schedule(0):
+                return False
+
+        data = urllib.parse.urlencode({'away': away})
+        r = self._request("/settings", data)
+        if not self.parse_response(r, 'set_away'):
+            return False
         self.away = away
-        path="/settings"
-        data = urllib.parse.urlencode({'away':self.away})
-        r = self._request(path, data)
-        return self.parse_response(r, 'set_away', update_info=True)
+        self.update_info()
+        # A stale reply must not block Home Assistant's next set_schedule().
+        if self.away != away:
+            self.log.debug("Ignoring stale Away value after an acknowledged write")
+            self.away = away
+        return True
 
     #
-    # We can't change any settings while the schedule is active so we can't use set_settings()
+    # Change the schedule independently of the other settings.
     #
     def set_schedule(self, schedule):
         if self.schedule is None:

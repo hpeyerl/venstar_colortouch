@@ -147,9 +147,11 @@ There are ```update_*``` functions which update local copies of various pieces o
 * ```set_tempunits(tempunits)``` Set degrees to either Celsius or Fahrenheit
     * TEMPUNITS_F
     * TEMPUNITS_C
-* ```set_away(away)``` Set either Home or Away schedule.
-    * AWAY_HOME
-    * AWAY_AWAY
+* ```set_away(away)``` Set Home or Away on a residential thermostat.
+    * AWAY_HOME clears Away and preserves the current schedule setting.
+      If Away was selected on the thermostat with the schedule enabled, the program resumes.
+    * AWAY_AWAY disables an active schedule before entering Away.
+      Returning Home does not automatically re-enable a disabled schedule.
 * ```set_schedule(schedule)``` Set Schedule On or Off.
     * 0 - off
     * 1 - on
