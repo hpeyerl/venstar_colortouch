@@ -60,6 +60,12 @@ class RequestRoutingTests(unittest.TestCase):
     def test_http_requests_are_unchanged(self):
         self.assertNotIsInstance(self.sent_through("http"), LegacyTLSAdapter)
 
+    def test_http_requests_never_build_the_legacy_adapter(self):
+        # A TLS library that rejects the legacy settings must not break HTTP.
+        target = "venstarcolortouch.venstarcolortouch.LegacyTLSAdapter"
+        with patch(target, side_effect=AssertionError("adapter was built")):
+            self.sent_through("http")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -172,7 +172,8 @@ class VenstarColorTouch:
     def _send(self, method, uri, params, data=None):
         # One session per call, as requests.get()/post() did before.
         with requests.Session() as session:
-            session.mount("https://", LegacyTLSAdapter(verify=self.SSLCert))
+            if self.proto == "https":
+                session.mount("https://", LegacyTLSAdapter(verify=self.SSLCert))
             return session.request(method, uri,
                                    verify=self.SSLCert,
                                    timeout=self.timeout,
